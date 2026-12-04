@@ -24,6 +24,7 @@ The iDWELL Finance API is a comprehensive platform for managing financial docume
    * [Basic GraphQL usage](#basic-graphql-usage)
    * [GraphQL query examples](#graphql-query-examples)
    * [Document placement by ERP keys](#document-placement-by-erp-keys)
+   * [Document naming fields](#document-naming-fields)
 3. [**REST API**](#rest-api)
    * [Document PDF download](#document-pdf-download)
      * [Download PDF with Go SDK](#download-pdf-with-go-sdk)
@@ -537,6 +538,73 @@ The document events sent to the iDWELL CRM carry the same keys:
 | `tenant_owner_ids` | `rowId`s of all tenants and owners of the document, an empty list without any |
 
 A change of any of them is sent as `document.reassigned`.
+
+### Document naming fields
+
+An external system, for example the iDWELL CRM, names a document with its own template.
+The external system builds the name; the API only delivers the fields:
+
+* Building level: `{{Document date}}_{{Document type}}_{{Document number}}_{{Partner}}_{{Building}}`
+* Dweller level: `{{Document date}}_{{Document type}}_{{Document number}}_{{Tenants/owners}}_{{Building}}`
+
+| Placeholder | GraphQL field on `Document` | Description |
+| --- | --- | --- |
+| Document date | `documentDate` (Date), `importedAt` (Datetime) | `documentDate` is the invoice date for an invoice and the document date for any other document, null when no date was found. `importedAt` is always set |
+| Document type | `documentCategoryByCategoryRowId { rowId }` | Category of the document |
+| Document number | `documentNumber` (String) | Number of an other document, null when not set and for invoices |
+| Partner | `partnerCompany { rowId name derivedName }` | Partner of an other document, null when not set and for invoices |
+| Tenants/owners | `realEstateObjectTenantOwners { nodes { … } }` | All tenants and owners the document is assigned to, usually the persons of one contract, ordered by `lastName`, `firstName`, `owner`. Match tenants/owners from document events by `rowId` (`tenant_owner_ids`). `tenantOwnerRowId` is the ERP person ID, the same for all of that person's units and contracts; the event sends it for the first tenant/owner as `user_id`. `realEstateObjectTenantOwner` is unchanged |
+| Building | `realEstateObject { rowId number title }` | Object of the document |
+
+A field that could not be extracted is null or empty, never guessed.
+
+Changing the document number or the partner of an other document also updates `updatedAt`,
+so `documentsByCategory` with `updatedSince` returns the document to an incremental sync.
+
+#### Query the naming fields of changed documents
+
+```gql
+{
+  documentsByCategory(
+    categoryRowId: "00000000-0000-0000-0000-000000000000"
+    updatedSince: "2026-01-01T00:00:00Z"
+  ) {
+    nodes {
+      rowId
+      importedAt
+      documentDate
+      documentNumber
+      documentCategoryByCategoryRowId {
+        rowId
+      }
+      partnerCompany {
+        rowId
+        name
+        derivedName
+      }
+      realEstateObject {
+        rowId
+        number
+        title
+      }
+      realEstateObjectTenantOwners {
+        nodes {
+          rowId
+          tenantOwnerRowId
+          tenantOwnerNo
+          owner
+          tenantName
+          lastName
+          firstName
+          unit
+          unitNo
+          role
+        }
+      }
+    }
+  }
+}
+```
 
 ## REST API
 
